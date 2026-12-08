@@ -57,9 +57,9 @@
       "description": "基于近期会话统计与原话证据，严格诊断个人 AI 协作盲点并追踪改进"
     },
     "retro-task": {
-      "version": "1.0.0",
+      "version": "1.1.0",
       "path": "skills/retro-task",
-      "description": "单任务返工或超 8 轮后复盘弯路成本，生成可直接复用的理想开场提示词"
+      "description": "单任务返工或超 8 轮后对照真实用户输入复盘弯路，生成可直接复用的理想开场提示词"
     }
   }
 }
