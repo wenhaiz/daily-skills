@@ -15,6 +15,11 @@
 | `project-docs-manager` | `1.2.0` | 初始化、维护和增量升级项目文档体系，并管理可执行的活 Plan |
 | `social-image-studio` | `1.0.0` | 本地社交图文编辑器，支持封面、正文图文、两套尺寸样式与 PNG / ZIP 导出。 |
 | `simplicity-review` | `1.0.0` | 评审需求文档、PRD 或功能方案，主动挑战过度设计并提出有依据的反对意见，推动结构简洁、能快速上线验证。 |
+| `retro-rules` | `1.0.0` | 扫描 agy / Codex / Claude 近期会话提炼跨项目通用规则，淘汰过时旧条款，并检查三端 AGENTS.md 挂载与预算。 |
+| `retro-me` | `1.0.0` | 先用脚本统计 agy / Codex / Claude 近期会话的轮数、短指令与纠偏密度，再结合原话证据做严格协作诊断。 |
+| `retro-task` | `1.0.0` | 单任务经历返工或超 8 轮后量化弯路成本与缺失决策点，生成可复用的理想开场提示词。 |
+
+> 注：共享脚本 `scripts/retro_sessions.py` 中 `--include-archived` 仅对 `agy`（Service 模式）过滤生效（`Codex` 默认包含已归档线程）；`--project-id` 在 `agy` 匹配 `projectId`，在 `Codex` 匹配 `cwd`，在 `Claude` 匹配 `cwd` 或项目目录名。
 
 版本真相以 `skills.json` 为准。
 
@@ -26,7 +31,13 @@
 python3 scripts/install.py project-docs-manager --mode symlink
 ```
 
-目标已存在时，显式增加 `--replace`。脚本会先把旧版本移动到 `~/.codex/skills/.daily-skills-backups/`。
+安装到 agy / 通用 `~/.agents/skills/` 目录（也支持 `--platform codex` 或 `--platform claude`）：
+
+```bash
+python3 scripts/install.py retro-rules --platform agy --mode symlink
+```
+
+目标已存在时，显式增加 `--replace`。脚本会先把旧版本移动到对应目标目录（如 `~/.codex/skills/.daily-skills-backups/` 或 `~/.agents/skills/.daily-skills-backups/`）。
 
 需要稳定副本时使用：
 
@@ -48,6 +59,13 @@ curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/i
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/install-remote.sh \
   | bash -s -- project-docs-manager --platform claude
+```
+
+安装到 agy（`~/.agents/skills/`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/install-remote.sh \
+  | bash -s -- retro-rules --platform agy
 ```
 
 脚本默认根据 `skills.json` 安装对应的发布 tag。使用 `--version 1.2.0` 可以固定版本；目标已存在时，显式增加 `--replace`，旧版本会先移动到安装目录下的 `.daily-skills-backups/`。

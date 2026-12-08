@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +43,7 @@ def install(name: str, mode: str, destination: Path, replace: bool) -> None:
     target = destination / name
     destination.mkdir(parents=True, exist_ok=True)
 
-    if target.is_symlink() and target.resolve() == source:
+    if mode == "symlink" and target.is_symlink() and target.resolve() == source:
         print(f"ALREADY_INSTALLED {target} -> {source}")
         return
 
@@ -78,16 +80,31 @@ def install(name: str, mode: str, destination: Path, replace: bool) -> None:
         print(f"COPY {source} -> {target}")
 
 
+def resolve_destination(platform: str, dest: Optional[str]) -> Path:
+    if dest:
+        return Path(dest).expanduser().resolve()
+    home = Path.home()
+    if platform == "claude":
+        return (home / ".claude/skills").resolve()
+    if platform in ("agents", "agy"):
+        return (home / ".agents/skills").resolve()
+    codex_home = os.environ.get("CODEX_HOME")
+    base = Path(codex_home).expanduser() if codex_home else (home / ".codex")
+    return (base / "skills").resolve()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Install a skill managed by daily-skills.")
     parser.add_argument("skill")
     parser.add_argument("--mode", choices=("symlink", "copy"), default="symlink")
-    parser.add_argument("--dest", default=str(Path.home() / ".codex/skills"))
+    parser.add_argument("--platform", choices=("codex", "claude", "agents", "agy"), default="codex")
+    parser.add_argument("--dest", default=None)
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args()
 
     try:
-        install(args.skill, args.mode, Path(args.dest).expanduser().resolve(), args.replace)
+        destination = resolve_destination(args.platform, args.dest)
+        install(args.skill, args.mode, destination, args.replace)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"ERROR {error}", file=sys.stderr)
         return 1

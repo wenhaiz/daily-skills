@@ -45,6 +45,21 @@
       "version": "1.0.0",
       "path": "skills/simplicity-review",
       "description": "评审需求方案时主动挑战过度设计，推动简洁可执行"
+    },
+    "retro-rules": {
+      "version": "1.0.0",
+      "path": "skills/retro-rules",
+      "description": "扫描近期会话提炼跨项目通用规则并检查全局 AGENTS.md 挂载与预算"
+    },
+    "retro-me": {
+      "version": "1.0.0",
+      "path": "skills/retro-me",
+      "description": "基于近期会话统计与原话证据，严格诊断个人 AI 协作盲点并追踪改进"
+    },
+    "retro-task": {
+      "version": "1.0.0",
+      "path": "skills/retro-task",
+      "description": "单任务返工或超 8 轮后复盘弯路成本，生成可直接复用的理想开场提示词"
     }
   }
 }

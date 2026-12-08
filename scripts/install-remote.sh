@@ -14,8 +14,8 @@ Usage:
   install-remote.sh <skill> [options]
 
 Options:
-  --platform <codex|claude>  Installation target (default: codex)
-  --version <version>        Install an exact SemVer version
+  --platform <codex|claude|agents|agy>  Installation target (default: codex)
+  --version <version>                   Install an exact SemVer version
   --dest <directory>         Override the installation directory
   --replace                  Back up and replace an existing installation
   -h, --help                 Show this help
@@ -78,7 +78,7 @@ done
   exit 1
 }
 [[ "$skill" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || fail "invalid skill name: $skill"
-[[ "$platform" == "codex" || "$platform" == "claude" ]] || fail "unsupported platform: $platform"
+[[ "$platform" == "codex" || "$platform" == "claude" || "$platform" == "agents" || "$platform" == "agy" ]] || fail "unsupported platform: $platform"
 if [[ -n "$version" ]]; then
   [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "invalid version: $version"
 fi
@@ -90,6 +90,8 @@ require_command tar
 if [[ -z "$destination" ]]; then
   if [[ "$platform" == "claude" ]]; then
     destination="${HOME}/.claude/skills"
+  elif [[ "$platform" == "agents" || "$platform" == "agy" ]]; then
+    destination="${HOME}/.agents/skills"
   else
     destination="${CODEX_HOME:-${HOME}/.codex}/skills"
   fi
@@ -143,7 +145,7 @@ source_directory="$(find "$extracted" -type d -path "*/skills/${skill}" -print -
 mkdir -p "$destination"
 staging_directory="$(mktemp -d "${destination}/.${skill}.install.XXXXXX")"
 staged_target="$staging_directory/$skill"
-cp -R "$source_directory" "$staged_target"
+cp -RL "$source_directory" "$staged_target"
 
 backup=""
 if [[ -e "$target" || -L "$target" ]]; then

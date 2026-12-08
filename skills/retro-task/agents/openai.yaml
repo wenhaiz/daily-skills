@@ -1,0 +1,4 @@
+interface:
+  display_name: "Retro Task"
+  short_description: "单任务返工或超 8 轮后复盘弯路成本，生成可直接复用的理想开场提示词"
+  default_prompt: "请使用 $retro-task 复盘这次任务的弯路轮数和缺失决策点，给我一版重来一次的理想开场提示词"

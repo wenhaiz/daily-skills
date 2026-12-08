@@ -1,4 +1,11 @@
 # Changelog
+## retro-rules / retro-me / retro-task 1.0.0 - 2026-12-08
+
+- 新增 `retro-rules`：扫描近期会话提炼跨项目共性规则，清理过时或冗长旧条款，检查 agy / Codex / Claude 三端挂载与字节预算，并先输出 diff 提案。
+- 新增 `retro-me`：先跑定量统计（轮数分布、确认回复与实质短指令拆分、纠偏信号与返工主题），再结合原话证据做严格个人协作诊断并支持轻量历史账本闭环。
+- 新增 `retro-task`：在单任务返工或超 8 轮结束时量化弯路轮数与缺失前置决策点，生成无事后诸葛亮的理想开场提示词。
+- 新增共享脚本 `scripts/retro_sessions.py`，统一提供 `agy`、`Codex`（SQLite + `.jsonl`/`.jsonl.zst` rollout）与 `Claude Code`（`~/.claude/projects/`）三端会话提取、定量统计、跨端合并（`--source all`）及规则挂载体检。
+
 ## simplicity-review 1.0.0 - 2026-09-07
 
 - 新增需求评审 skill：评审需求文档、PRD 或功能方案，主动挑战过度设计并提出有依据的反对意见。
@@ -7,6 +14,8 @@
 
 
 ## 未发布
+
+- `scripts/install.py` 与 `scripts/install-remote.sh` 新增 `--platform agy|agents`（安装到 `~/.agents/skills/`），远程安装改用 `cp -RL` 以解引用共享脚本的相对符号链接。
 
 - 新增每页右下角浅色文字水印，可自定义文字、不透明度和字号，随样式自动保存。
 

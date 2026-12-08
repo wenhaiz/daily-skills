@@ -1,0 +1,4 @@
+interface:
+  display_name: "Retro Me"
+  short_description: "基于近期会话统计与原话证据，严格诊断个人 AI 协作盲点并追踪改进"
+  default_prompt: "请使用 $retro-me 复盘我最近 50 条会话的协作方式，先跑统计再给带证据的严格诊断"

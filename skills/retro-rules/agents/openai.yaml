@@ -1,0 +1,4 @@
+interface:
+  display_name: "Retro Rules"
+  short_description: "扫描近期会话提炼跨项目通用规则并检查全局 AGENTS.md 挂载与预算"
+  default_prompt: "请使用 $retro-rules 复盘最近 30 条会话，对照 ~/.agents/AGENTS.md 给出规则增删改的 diff 提案"
