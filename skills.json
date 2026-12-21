@@ -51,6 +51,11 @@
       "path": "skills/retro-rules",
       "description": "扫描近期会话提炼跨项目通用规则并检查全局 AGENTS.md 挂载与预算"
     },
+    "retro-project": {
+      "version": "1.0.0",
+      "path": "skills/retro-project",
+      "description": "扫描当前项目近期会话提炼项目级约束与稳定事实，校验 AGENTS.md 预算并输出 diff"
+    },
     "retro-me": {
       "version": "1.0.0",
       "path": "skills/retro-me",

@@ -1,4 +1,9 @@
 # Changelog
+## retro-project 1.0.0 - 2026-12-21
+
+- 新增 `retro-project`：扫描当前项目近期会话（默认 30 条），以严格复现（≥ 2 条不同会话）与现代码核实为门槛，将项目级工程约束与业务/架构稳定事实双层分流到项目 `AGENTS.md` 与项目文档，淘汰过时条款并先输出 `unified diff` 提案。
+- 扩展共享脚本 `scripts/retro_sessions.py`：新增 `check-project` 子命令（检查项目根 `AGENTS.md` / `CLAUDE.md` 一致性与全局 + 项目 32 KiB 合并字节预算）以及 `extract` / `stats` 的 `--project-root` 路径边界过滤。
+
 ## retro-task 1.1.0 - 2026-12-08
 
 - 输出新增「本次真实输入回顾」章节（最初提示词原文 + 后续逐轮用户输入及极简性质标签），紧邻「理想开场提示词」呈现以便直观对比。

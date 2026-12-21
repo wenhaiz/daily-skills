@@ -16,10 +16,11 @@
 | `social-image-studio` | `1.0.0` | 本地社交图文编辑器，支持封面、正文图文、两套尺寸样式与 PNG / ZIP 导出。 |
 | `simplicity-review` | `1.0.0` | 评审需求文档、PRD 或功能方案，主动挑战过度设计并提出有依据的反对意见，推动结构简洁、能快速上线验证。 |
 | `retro-rules` | `1.0.0` | 扫描 agy / Codex / Claude 近期会话提炼跨项目通用规则，淘汰过时旧条款，并检查三端 AGENTS.md 挂载与预算。 |
+| `retro-project` | `1.0.0` | 扫描当前项目近期会话提炼项目级工程约束与业务/架构稳定事实，校验项目 AGENTS.md / CLAUDE.md 一致性与合并字节预算并输出 diff。 |
 | `retro-me` | `1.0.0` | 先用脚本统计 agy / Codex / Claude 近期会话的轮数、短指令与纠偏密度，再结合原话证据做严格协作诊断。 |
 | `retro-task` | `1.1.0` | 单任务经历返工或超 8 轮后对照最初与后续真实输入量化弯路成本与缺失决策点，生成可复用的理想开场提示词。 |
 
-> 注：共享脚本 `scripts/retro_sessions.py` 中 `--include-archived` 仅对 `agy`（Service 模式）过滤生效（`Codex` 默认包含已归档线程）；`--project-id` 在 `agy` 匹配 `projectId`，在 `Codex` 匹配 `cwd`，在 `Claude` 匹配 `cwd` 或项目目录名。
+> 注：共享脚本 `scripts/retro_sessions.py` 中 `--include-archived` 仅对 `agy`（Service 模式）过滤生效（`Codex` 默认包含已归档线程）；`--project-id` 在 `agy` 匹配 `projectId`，在 `Codex` 匹配 `cwd`，在 `Claude` 匹配 `cwd` 或项目目录名；`--project-root` 按路径边界过滤当前项目会话（`agy` 自动读取 `ANTIGRAVITY_PROJECT_ID` 或需显式传 `--project-id`），`check-project` 用于检查项目根 `AGENTS.md` / `CLAUDE.md` 一致性与全局合并字节预算。
 
 版本真相以 `skills.json` 为准。
 

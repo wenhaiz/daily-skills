@@ -536,6 +536,213 @@ class RetroSessionsTests(unittest.TestCase):
                 ghost_recs, _ = agy.list_sessions(limit=5, session_ids=["claude-only-id"])
             self.assertEqual(ghost_recs, [])
 
+    def test_inspect_project_claude_alignment_and_combined_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            proj = root / "repo"
+            (home / ".agents").mkdir(parents=True)
+            proj.mkdir()
+
+            global_agents = home / ".agents/AGENTS.md"
+            global_agents.write_text("## 全局\n- 通用规则\n", encoding="utf-8")
+
+            # Missing project AGENTS.md and absent CLAUDE.md
+            missing_report = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertFalse(missing_report["project_agents"]["exists"])
+            self.assertEqual(missing_report["claude_md"]["status"], "absent (ok)")
+            self.assertTrue(missing_report["all_ok"])
+
+            # Present AGENTS.md, absent CLAUDE.md -> OK
+            proj_agents = proj / "AGENTS.md"
+            proj_agents.write_text("## 项目约束\n- 规则一\n", encoding="utf-8")
+            absent_claude = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertTrue(absent_claude["project_agents"]["exists"])
+            self.assertEqual(absent_claude["claude_md"]["status"], "absent (ok)")
+            self.assertEqual(
+                absent_claude["budget"]["combined_bytes"],
+                absent_claude["budget"]["global_bytes"] + absent_claude["budget"]["project_bytes"],
+            )
+            self.assertTrue(absent_claude["all_ok"])
+
+            # CLAUDE.md via @AGENTS.md -> aligned
+            claude_md = proj / "CLAUDE.md"
+            claude_md.write_text("@AGENTS.md\n", encoding="utf-8")
+            at_aligned = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertEqual(at_aligned["claude_md"]["status"], "aligned")
+            self.assertTrue(at_aligned["claude_md"]["aligned"])
+
+            # CLAUDE.md via symlink -> aligned
+            claude_md.unlink()
+            claude_md.symlink_to(proj_agents)
+            sym_aligned = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertEqual(sym_aligned["claude_md"]["status"], "aligned")
+            self.assertTrue(sym_aligned["all_ok"])
+
+            # CLAUDE.md mixed content -> diverged
+            claude_md.unlink()
+            claude_md.write_text("@AGENTS.md\n私有额外内容\n", encoding="utf-8")
+            diverged = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertEqual(diverged["claude_md"]["status"], "diverged")
+            self.assertFalse(diverged["claude_md"]["aligned"])
+            self.assertFalse(diverged["all_ok"])
+
+            # Warning 24-32 KiB combined budget
+            claude_md.unlink()
+            proj_agents.write_text("a" * (25 * 1024), encoding="utf-8")
+            warn = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertEqual(warn["budget"]["status"], "warning (24-32 KiB / 32 KiB)")
+            self.assertTrue(warn["all_ok"])
+
+            # Over 32 KiB combined budget -> over_budget
+            proj_agents.write_text("a" * (33 * 1024), encoding="utf-8")
+            over = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertEqual(over["budget"]["status"], "over_budget (>32 KiB)")
+            self.assertFalse(over["all_ok"])
+            self.assertIn("项目级规则挂载与字节预算体检", retro_sessions.format_project_markdown(over))
+
+            # Broken symlink AGENTS.md -> all_ok False and markdown reports broken symlink
+            proj_agents.unlink()
+            proj_agents.symlink_to(proj / "nonexistent.md")
+            broken_rep = retro_sessions.inspect_project(project_root=proj, home=home)
+            self.assertTrue(broken_rep["project_agents"]["broken"])
+            self.assertFalse(broken_rep["all_ok"])
+            self.assertIn("失效软链", retro_sessions.format_project_markdown(broken_rep))
+
+            # Missing project_root raises ValueError; CLI returns 1 for missing dir and 0 for valid dir
+            with self.assertRaises(ValueError):
+                retro_sessions.inspect_project(project_root=root / "does-not-exist", home=home)
+            self.assertEqual(retro_sessions.main(["check-project", "--project-root", str(root / "does-not-exist")]), 1)
+            proj_agents.unlink()
+            proj_agents.write_text("## 规则\n- ok\n", encoding="utf-8")
+            self.assertEqual(retro_sessions.main(["check-project", "--project-root", str(proj), "--root-agents", str(global_agents), "--format", "json"]), 0)
+
+    def test_project_root_filtering_across_codex_claude_and_agy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target_repo = base / "app"
+            sibling_repo = base / "app-v2"
+            upper_repo = base / "App"
+            sub_dir = target_repo / "packages/web"
+            symlink_alias = base / "app-link"
+            target_repo.mkdir()
+            sibling_repo.mkdir()
+            sub_dir.mkdir(parents=True)
+            symlink_alias.symlink_to(target_repo)
+
+            # Codex SQLite + rollout fallback + case-sensitive SUBSTR + symlink cwd
+            codex_dir = base / ".codex"
+            codex_dir.mkdir()
+            state_db = codex_dir / "state_5.sqlite"
+            con = sqlite3.connect(state_db)
+            con.execute(
+                "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, "
+                "updated_at INTEGER, source TEXT, cwd TEXT, title TEXT, first_user_message TEXT, "
+                "has_user_event INTEGER, archived INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    ("c-root", "", 1794279600, 1794279700, "cli", str(target_repo), "Root", "hi", 1, 0),
+                    ("c-sub", "", 1794279600, 1794279690, "cli", str(sub_dir), "Sub", "hi", 1, 0),
+                    ("c-sib", "", 1794279600, 1794279680, "cli", str(sibling_repo), "Sibling", "hi", 1, 0),
+                    ("c-upper", "", 1794279600, 1794279670, "cli", str(upper_repo / "sub"), "Upper", "hi", 1, 0),
+                ],
+            )
+            con.commit()
+            con.close()
+
+            codex_adapter = retro_sessions.CodexSessionAdapter(codex_dir=codex_dir, env={})
+            recs, mode = codex_adapter.list_sessions(limit=10, project_root=str(target_repo))
+            self.assertEqual(mode, "codex_sqlite")
+            self.assertEqual({r.session_id for r in recs}, {"c-root", "c-sub"})
+
+            # Rollout fallback filtering + symlink cwd matching
+            state_db.unlink()
+            sess_dir = codex_dir / "sessions"
+            sess_dir.mkdir()
+            (sess_dir / "rollout-sym.jsonl").write_text(
+                json.dumps({"type": "session_meta", "payload": {"id": "r-sym", "cwd": str(symlink_alias / "packages/web"), "source": "cli"}}),
+                encoding="utf-8",
+            )
+            (sess_dir / "rollout-sib.jsonl").write_text(
+                json.dumps({"type": "session_meta", "payload": {"id": "r-sib", "cwd": str(sibling_repo), "source": "cli"}}),
+                encoding="utf-8",
+            )
+            roll_recs, rmode = codex_adapter.list_sessions(limit=10, project_root=str(target_repo.resolve()))
+            self.assertTrue(rmode.startswith("codex_rollout_fallback"))
+            self.assertEqual([r.session_id for r in roll_recs], ["r-sym"])
+
+            # Claude projects: cwd match + no-cwd dir-name fallback must not match sibling app-v2
+            claude_dir = base / ".claude"
+            p_root = claude_dir / "projects" / retro_sessions._encode_claude_project_dir(str(target_repo))
+            p_sib = claude_dir / "projects" / retro_sessions._encode_claude_project_dir(str(sibling_repo))
+            p_root.mkdir(parents=True)
+            p_sib.mkdir(parents=True)
+            (p_root / "cl-1.jsonl").write_text(
+                json.dumps({"type": "user", "sessionId": "cl-1", "cwd": str(sub_dir), "message": {"role": "user", "content": "ok"}}),
+                encoding="utf-8",
+            )
+            (p_root / "cl-nocwd.jsonl").write_text(
+                json.dumps({"type": "user", "sessionId": "cl-nocwd", "message": {"role": "user", "content": "no cwd in target"}}),
+                encoding="utf-8",
+            )
+            (p_sib / "cl-2.jsonl").write_text(
+                json.dumps({"type": "user", "sessionId": "cl-2", "cwd": str(sibling_repo), "message": {"role": "user", "content": "ok"}}),
+                encoding="utf-8",
+            )
+            (p_sib / "cl-sib-nocwd.jsonl").write_text(
+                json.dumps({"type": "user", "sessionId": "cl-sib-nocwd", "message": {"role": "user", "content": "no cwd in sibling"}}),
+                encoding="utf-8",
+            )
+            claude_adapter = retro_sessions.ClaudeSessionAdapter(claude_dir=claude_dir, env={})
+            crecs, _ = claude_adapter.list_sessions(limit=10, project_root=str(target_repo))
+            self.assertEqual({r.session_id for r in crecs}, {"cl-1", "cl-nocwd"})
+
+            # Agy: uses ANTIGRAVITY_PROJECT_ID only when PWD matches project_root; skips on mismatch or service error
+            agy_with_env = retro_sessions.AgySessionAdapter(
+                brain_dir=base / "brain",
+                env={
+                    "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9999",
+                    "ANTIGRAVITY_CSRF_TOKEN": "tok",
+                    "ANTIGRAVITY_PROJECT_ID": "proj-123",
+                    "PWD": str(sub_dir),
+                },
+            )
+            with mock.patch.object(agy_with_env, "_call_service", return_value={"conversations": [{"id": "a1", "metadata": {"projectId": "proj-123"}}]}) as mocked:
+                arecs, amode = agy_with_env.list_sessions(limit=5, project_root=str(target_repo))
+            self.assertEqual(amode, "conversation_service")
+            self.assertEqual([r.session_id for r in arecs], ["a1"])
+            self.assertEqual(mocked.call_args[0][1]["projectId"], "proj-123")
+
+            agy_wrong_pwd = retro_sessions.AgySessionAdapter(
+                brain_dir=base / "brain",
+                env={
+                    "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9999",
+                    "ANTIGRAVITY_CSRF_TOKEN": "tok",
+                    "ANTIGRAVITY_PROJECT_ID": "proj-123",
+                    "PWD": str(sibling_repo),
+                },
+            )
+            wrong_recs, wrong_mode = agy_wrong_pwd.list_sessions(limit=5, project_root=str(target_repo))
+            self.assertEqual(wrong_recs, [])
+            self.assertIn("agy_project_filter_unavailable", wrong_mode)
+
+            # --source all with both project_root and project_id keeps Codex/Claude results while passing project_id to agy
+            with mock.patch.object(agy_wrong_pwd, "_call_service", return_value={"conversations": [{"id": "a2", "metadata": {"projectId": "explicit-agy-pid"}}]}):
+                all_recs, _ = retro_sessions.load_all_sources(
+                    limit=10,
+                    include_archived=False,
+                    include_self=False,
+                    project_id="explicit-agy-pid",
+                    session_ids=None,
+                    short_chars=20,
+                    resolve_full=False,
+                    adapters={"agy": agy_wrong_pwd, "codex": codex_adapter, "claude": claude_adapter},
+                    project_root=str(target_repo),
+                )
+            self.assertEqual({r.session_id for r in all_recs}, {"a2", "r-sym", "cl-1", "cl-nocwd"})
+
 
 class InstallPlatformTests(unittest.TestCase):
     def test_resolve_destination_platforms(self):

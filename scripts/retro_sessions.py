@@ -155,6 +155,7 @@ class SessionSourceAdapter(ABC):
         include_self: bool = False,
         project_id: Optional[str] = None,
         session_ids: Optional[list[str]] = None,
+        project_root: Optional[str] = None,
     ) -> tuple[list[SessionRecord], str]:
         """Return recent session records (newest first) and discovery mode string."""
 
@@ -273,6 +274,56 @@ def _parse_iso_timestamp(value: str) -> float:
 
 def _md_escape_link_text(title: str) -> str:
     return title.replace("[", "\\[").replace("]", "\\]")
+
+
+def _project_root_candidates(project_root: str) -> list[str]:
+    """Return deduplicated normalized absolute forms of project_root."""
+    raw_path = Path(project_root).expanduser()
+    candidates: list[str] = []
+    for candidate in (Path(os.path.abspath(str(raw_path))), raw_path.resolve()):
+        norm = os.path.normpath(str(candidate))
+        if norm and norm not in candidates:
+            candidates.append(norm)
+    return candidates
+
+
+def _cwd_matches_project_root(cwd: str, project_root: str) -> bool:
+    """Return True when cwd equals project_root or is a subdirectory of it."""
+    if not cwd or not project_root:
+        return False
+    norm_cwd = os.path.normpath(cwd.strip())
+    cwd_candidates = [norm_cwd]
+    try:
+        cwd_path = Path(norm_cwd)
+        if cwd_path.exists():
+            resolved_cwd = os.path.normpath(str(cwd_path.resolve()))
+            if resolved_cwd not in cwd_candidates:
+                cwd_candidates.append(resolved_cwd)
+    except OSError:
+        pass
+    root_candidates = _project_root_candidates(project_root)
+    for c in cwd_candidates:
+        for root in root_candidates:
+            if c == root:
+                return True
+            prefix = "/" if root == "/" else root + "/"
+            if c.startswith(prefix):
+                return True
+    return False
+
+
+def _encode_claude_project_dir(path_str: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", path_str)
+
+
+def _claude_dir_matches_project_root(dir_name: str, project_root: str) -> bool:
+    """Match Claude project dir name strictly (exact match avoids sibling collisions)."""
+    if not dir_name or not project_root:
+        return False
+    for root in _project_root_candidates(project_root):
+        if dir_name == _encode_claude_project_dir(root):
+            return True
+    return False
 
 
 def _sqlite_ro_uri(db_path: Path) -> str:
@@ -563,15 +614,26 @@ class AgySessionAdapter(SessionSourceAdapter):
         include_self: bool = False,
         project_id: Optional[str] = None,
         session_ids: Optional[list[str]] = None,
+        project_root: Optional[str] = None,
     ) -> tuple[list[SessionRecord], str]:
+        effective_project_id = project_id
+        if not session_ids and project_root and not effective_project_id:
+            env_pid = self.env.get("ANTIGRAVITY_PROJECT_ID", "").strip()
+            env_cwd = self.env["PWD"] if "PWD" in self.env else os.getcwd()
+            if env_pid and _cwd_matches_project_root(env_cwd, project_root):
+                effective_project_id = env_pid
+            else:
+                return [], "agy_project_filter_unavailable (need --project-id or ANTIGRAVITY_PROJECT_ID)"
         try:
-            records = self._list_via_service(limit, include_archived, include_self, project_id, session_ids)
+            records = self._list_via_service(limit, include_archived, include_self, effective_project_id, session_ids)
             if records and all(r.discovery_mode == "brain_fallback" for r in records):
                 return records, "brain_fallback (GetConversation fallback)"
             return records, "conversation_service"
         except (OSError, urllib.error.URLError, json.JSONDecodeError, RuntimeError) as error:
+            if not session_ids and project_root:
+                return [], f"brain_fallback ({error}; skipped: project_root requires ConversationService)"
             return self._list_via_brain_fallback(
-                limit, include_archived, include_self, project_id, session_ids, str(error)
+                limit, include_archived, include_self, effective_project_id, session_ids, str(error)
             )
 
     def load_session_detail(
@@ -728,6 +790,7 @@ class CodexSessionAdapter(SessionSourceAdapter):
         include_self: bool,
         project_id: Optional[str],
         session_ids: Optional[list[str]],
+        project_root: Optional[str] = None,
     ) -> list[SessionRecord]:
         db_path = self._state_db()
         if not db_path.is_file():
@@ -753,6 +816,15 @@ class CodexSessionAdapter(SessionSourceAdapter):
                 if project_id:
                     clauses.append("INSTR(cwd, ?) > 0")
                     params.append(project_id)
+                if project_root:
+                    root_clauses = []
+                    for root in _project_root_candidates(project_root):
+                        prefix = "/" if root == "/" else root + "/"
+                        root_clauses.append("(cwd = ? OR SUBSTR(cwd, 1, ?) = ?)")
+                        params.append(root)
+                        params.append(len(prefix))
+                        params.append(prefix)
+                    clauses.append("(" + " OR ".join(root_clauses) + ")")
                 params.append(limit)
                 sql = (
                     "SELECT id, rollout_path, created_at, updated_at, cwd, title, first_user_message, archived "
@@ -809,6 +881,7 @@ class CodexSessionAdapter(SessionSourceAdapter):
         project_id: Optional[str],
         session_ids: Optional[list[str]],
         reason: str,
+        project_root: Optional[str] = None,
     ) -> tuple[list[SessionRecord], str]:
         mode = f"codex_rollout_fallback ({reason})"
         if not session_ids and limit <= 0:
@@ -843,8 +916,11 @@ class CodexSessionAdapter(SessionSourceAdapter):
             elif not include_self and sid == self_id:
                 continue
             cwd = str(meta.get("cwd") or "")
-            if project_id and project_id not in cwd:
-                continue
+            if target_ids is None:
+                if project_id and project_id not in cwd:
+                    continue
+                if project_root and not _cwd_matches_project_root(cwd, project_root):
+                    continue
 
             title = index_titles.get(sid, sid).splitlines()[0][:120]
             records.append(
@@ -876,13 +952,16 @@ class CodexSessionAdapter(SessionSourceAdapter):
         include_self: bool = False,
         project_id: Optional[str] = None,
         session_ids: Optional[list[str]] = None,
+        project_root: Optional[str] = None,
     ) -> tuple[list[SessionRecord], str]:
         del include_archived  # Codex archives completed threads by default; include all non-subagent sessions.
         try:
-            records = self._list_via_sqlite(limit, include_self, project_id, session_ids)
+            records = self._list_via_sqlite(limit, include_self, project_id, session_ids, project_root=project_root)
             return records, "codex_sqlite"
         except (OSError, sqlite3.Error) as error:
-            return self._list_via_rollout_fallback(limit, include_self, project_id, session_ids, str(error))
+            return self._list_via_rollout_fallback(
+                limit, include_self, project_id, session_ids, str(error), project_root=project_root
+            )
 
     def _load_detail_from_history_db(
         self,
@@ -1185,6 +1264,7 @@ class ClaudeSessionAdapter(SessionSourceAdapter):
         include_self: bool = False,
         project_id: Optional[str] = None,
         session_ids: Optional[list[str]] = None,
+        project_root: Optional[str] = None,
     ) -> tuple[list[SessionRecord], str]:
         del include_archived
         mode = "claude_projects"
@@ -1208,8 +1288,13 @@ class ClaudeSessionAdapter(SessionSourceAdapter):
             elif not include_self and self_id and sid == self_id:
                 continue
 
-            if project_id and (project_id not in cwd and project_id not in path.parent.name):
-                continue
+            if target_ids is None:
+                if project_id and (project_id not in cwd and project_id not in path.parent.name):
+                    continue
+                if project_root:
+                    matched = _cwd_matches_project_root(cwd, project_root) if cwd else _claude_dir_matches_project_root(path.parent.name, project_root)
+                    if not matched:
+                        continue
 
             records.append(
                 SessionRecord(
@@ -1749,6 +1834,8 @@ def _inspect_claude_mount(path: Path, home: Path) -> dict:
         return {"path": str(path), "kind": "missing", "exists": False, "broken": False, "resolved": "", "bytes": 0}
     if path.is_symlink():
         return _inspect_mount_symlink(path)
+    if path.is_dir():
+        return {"path": str(path), "kind": "directory", "exists": True, "broken": False, "resolved": str(path.resolve()), "bytes": 0}
     content = path.read_text(encoding="utf-8", errors="replace")
     non_empty_lines = [line.strip() for line in content.splitlines() if line.strip()]
     stripped = "\n".join(non_empty_lines)
@@ -1866,6 +1953,137 @@ def format_rules_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def inspect_project(
+    project_root: Optional[Path] = None,
+    root_agents: Optional[Path] = None,
+    home: Optional[Path] = None,
+) -> dict:
+    """Inspect project-level AGENTS.md / CLAUDE.md consistency and combined byte budget."""
+    home_dir = (home or Path.home()).expanduser()
+    proj_dir = (project_root or Path.cwd()).expanduser().resolve()
+    if not proj_dir.is_dir():
+        raise ValueError(f"项目根目录不存在或不是目录：{proj_dir}")
+    proj_agents = proj_dir / "AGENTS.md"
+    proj_broken = proj_agents.is_symlink() and not proj_agents.exists()
+    proj_exists = proj_agents.exists() and proj_agents.resolve().is_file()
+    proj_resolved = str(proj_agents.resolve()) if proj_exists else ""
+    proj_content = proj_agents.read_text(encoding="utf-8", errors="replace") if proj_exists else ""
+    proj_bytes = len(proj_content.encode("utf-8"))
+
+    claude_mount = _inspect_claude_mount(proj_dir / "CLAUDE.md", home_dir)
+    if claude_mount["kind"] == "missing":
+        claude_aligned = True
+        claude_status = "absent (ok)"
+    elif proj_exists and claude_mount["resolved"] == proj_resolved and not claude_mount.get("broken"):
+        claude_aligned = True
+        claude_status = "aligned"
+    else:
+        claude_aligned = False
+        claude_status = "diverged"
+
+    global_link = (root_agents or (home_dir / ".agents/AGENTS.md")).expanduser()
+    global_exists = global_link.exists() and global_link.resolve().is_file()
+    global_resolved = str(global_link.resolve()) if global_exists else ""
+    global_bytes = len(global_link.read_text(encoding="utf-8", errors="replace").encode("utf-8")) if global_exists else 0
+
+    limit_bytes = 32 * 1024
+    combined_bytes = global_bytes + proj_bytes
+    remaining_bytes = limit_bytes - combined_bytes
+    if combined_bytes < 24 * 1024:
+        budget_status = "healthy (<24 KiB / 32 KiB)"
+    elif combined_bytes <= limit_bytes:
+        budget_status = "warning (24-32 KiB / 32 KiB)"
+    else:
+        budget_status = "over_budget (>32 KiB)"
+
+    return {
+        "project_root": str(proj_dir),
+        "project_agents": {
+            "path": str(proj_agents),
+            "exists": proj_exists,
+            "is_symlink": proj_agents.is_symlink(),
+            "broken": proj_broken,
+            "resolved": proj_resolved,
+            "bytes": proj_bytes,
+            "chars": len(proj_content),
+            "lines": len(proj_content.splitlines()),
+            "sections": _split_sections(proj_content),
+        },
+        "claude_md": {
+            **claude_mount,
+            "aligned": claude_aligned,
+            "status": claude_status,
+        },
+        "global_agents": {
+            "path": str(global_link),
+            "exists": global_exists,
+            "resolved": global_resolved,
+            "bytes": global_bytes,
+        },
+        "budget": {
+            "project_bytes": proj_bytes,
+            "global_bytes": global_bytes,
+            "combined_bytes": combined_bytes,
+            "codex_combined_limit_bytes": limit_bytes,
+            "remaining_bytes": remaining_bytes,
+            "status": budget_status,
+        },
+        "all_ok": (not proj_broken) and claude_aligned and combined_bytes <= limit_bytes,
+    }
+
+
+def format_project_markdown(report: dict) -> str:
+    proj = report["project_agents"]
+    claude = report["claude_md"]
+    glob = report["global_agents"]
+    budget = report["budget"]
+    lines = [
+        "# 项目级规则挂载与字节预算体检",
+        "",
+        f"- 项目根目录：`{report['project_root']}`",
+        "",
+        "## 项目 AGENTS.md",
+    ]
+    if proj["exists"]:
+        lines.extend(
+            [
+                f"- 入口路径：`{proj['path']}`（symlink={proj['is_symlink']}）",
+                f"- 规范源文件：`{proj['resolved']}`",
+                f"- 体积：{proj['bytes']} bytes（{proj['bytes'] / 1024:.2f} KiB）｜{proj['chars']} 字符｜{proj['lines']} 行",
+                "",
+                "### 各小节字节占用",
+            ]
+        )
+        for sec in proj["sections"]:
+            lines.append(f"- `{sec['heading']}`: {sec['bytes']} bytes（{sec['lines']} 行）")
+    elif proj.get("broken"):
+        lines.append(f"- 状态：**失效软链（broken symlink）**（`{proj['path']}` 指向的目标不存在）")
+    else:
+        lines.append(f"- 状态：**缺失**（`{proj['path']}` 尚不存在，可在提案中给出新建 diff）")
+
+    lines.extend(["", "## 项目 CLAUDE.md 一致性"])
+    if claude["status"] == "absent (ok)":
+        lines.append(f"- `{claude['path']}`：不存在（正常，不强制要求）")
+    elif claude["status"] == "aligned":
+        lines.append(f"- `{claude['path']}` [{claude['kind']}] -> `{claude['resolved']}` — **已与 AGENTS.md 对齐**")
+    else:
+        lines.append(
+            f"- `{claude['path']}` [{claude['kind']}] -> `{claude['resolved'] or 'UNRESOLVED'}` — **异常/未对齐**（建议改为软链或单行 `@AGENTS.md`）"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 全局 + 项目合并字节预算",
+            f"- 全局 Root AGENTS.md：`{glob['resolved'] or glob['path']}`（{budget['global_bytes']} bytes / {budget['global_bytes'] / 1024:.2f} KiB）",
+            f"- 项目 AGENTS.md：{budget['project_bytes']} bytes（{budget['project_bytes'] / 1024:.2f} KiB）",
+            f"- 合并体积：**{budget['combined_bytes']} bytes（{budget['combined_bytes'] / 1024:.2f} KiB）**｜剩余额度：{budget['remaining_bytes']} bytes（上限 32 KiB）",
+            f"- 预算健康度：**{budget['status']}**",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def _load_and_parse(
     adapter: SessionSourceAdapter,
     limit: int,
@@ -1875,14 +2093,18 @@ def _load_and_parse(
     session_ids: Optional[list[str]],
     short_chars: int,
     resolve_full: bool,
+    project_root: Optional[str] = None,
 ) -> tuple[list[SessionRecord], str]:
-    records, mode = adapter.list_sessions(
-        limit=limit,
-        include_archived=include_archived,
-        include_self=include_self,
-        project_id=project_id,
-        session_ids=session_ids,
-    )
+    kwargs: dict[str, object] = {
+        "limit": limit,
+        "include_archived": include_archived,
+        "include_self": include_self,
+        "project_id": project_id,
+        "session_ids": session_ids,
+    }
+    if project_root is not None:
+        kwargs["project_root"] = project_root
+    records, mode = adapter.list_sessions(**kwargs)
     for rec in records:
         adapter.load_session_detail(rec, short_chars=short_chars, resolve_full=resolve_full)
     return records, mode
@@ -1897,6 +2119,7 @@ def load_all_sources(
     short_chars: int,
     resolve_full: bool,
     adapters: Optional[dict[str, SessionSourceAdapter]] = None,
+    project_root: Optional[str] = None,
 ) -> tuple[list[SessionRecord], str]:
     """Query all available adapters and merge records newest-first up to limit."""
     registry = adapters if adapters is not None else build_adapters()
@@ -1905,15 +2128,19 @@ def load_all_sources(
     for name, adapter in registry.items():
         if not adapter.implemented or not adapter.is_available():
             continue
+        # When both project_root and project_id are passed in --source all mode,
+        # keep project_id scoped to agy so Codex/Claude filter cleanly by project_root.
+        adapter_project_id = project_id if (not project_root or name == "agy") else None
         recs, mode = _load_and_parse(
             adapter=adapter,
             limit=limit,
             include_archived=include_archived,
             include_self=include_self,
-            project_id=project_id,
+            project_id=adapter_project_id,
             session_ids=session_ids,
             short_chars=short_chars,
             resolve_full=resolve_full,
+            project_root=project_root,
         )
         mode_parts.append(f"{name}:{mode}({len(recs)})")
         combined.extend(recs)
@@ -1937,6 +2164,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--include-archived", action="store_true")
         p.add_argument("--include-self", action="store_true")
         p.add_argument("--project-id", default=None)
+        p.add_argument("--project-root", default=None)
         p.add_argument("--format", choices=("markdown", "json"), default="markdown")
 
     p_stats = sub.add_parser("stats", help="Compute quantitative session statistics.")
@@ -1956,6 +2184,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules.add_argument("--root-agents", default=None)
     p_rules.add_argument("--format", choices=("markdown", "json"), default="markdown")
 
+    p_project = sub.add_parser("check-project", help="Check project AGENTS.md / CLAUDE.md consistency and combined budget.")
+    p_project.add_argument("--project-root", default=".")
+    p_project.add_argument("--root-agents", default=None)
+    p_project.add_argument("--format", choices=("markdown", "json"), default="markdown")
+
     return parser
 
 
@@ -1971,6 +2204,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
             else:
                 print(format_rules_markdown(report))
+            return 0
+
+        if args.command == "check-project":
+            proj_path = Path(args.project_root).expanduser() if args.project_root else None
+            root_path = Path(args.root_agents).expanduser() if args.root_agents else None
+            report = inspect_project(project_root=proj_path, root_agents=root_path)
+            if args.format == "json":
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                print(format_project_markdown(report))
             return 0
 
         if args.limit <= 0:
@@ -1990,6 +2233,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     session_ids=None,
                     short_chars=args.short_chars,
                     resolve_full=False,
+                    project_root=args.project_root,
                 )
             else:
                 records, mode = load_all_sources(
@@ -2000,6 +2244,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     session_ids=args.session_ids,
                     short_chars=args.short_chars,
                     resolve_full=args.resolve_full,
+                    project_root=args.project_root,
                 )
         else:
             adapter = select_adapter(args.source)
@@ -2012,6 +2257,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 session_ids=None if args.command == "stats" else args.session_ids,
                 short_chars=args.short_chars,
                 resolve_full=False if args.command == "stats" else args.resolve_full,
+                project_root=args.project_root,
             )
 
         if args.command == "stats":
