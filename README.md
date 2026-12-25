@@ -1,4 +1,4 @@
-# daily-skills
+# Grimoire
 
 个人 Codex skills 的统一源码仓库。每个 skill 独立放在 `skills/<skill-name>/`，仓库根目录负责版本、校验、安装和发布。
 
@@ -38,7 +38,7 @@ python3 scripts/install.py project-docs-manager --mode symlink
 python3 scripts/install.py retro-rules --platform agy --mode symlink
 ```
 
-目标已存在时，显式增加 `--replace`。脚本会先把旧版本移动到对应目标目录（如 `~/.codex/skills/.daily-skills-backups/` 或 `~/.agents/skills/.daily-skills-backups/`）。
+目标已存在时，显式增加 `--replace`。脚本会先把旧版本移动到对应目标目录（如 `~/.codex/skills/.grimoire-backups/` 或 `~/.agents/skills/.grimoire-backups/`）。
 
 需要稳定副本时使用：
 
@@ -51,25 +51,25 @@ python3 scripts/install.py project-docs-manager --mode copy
 不克隆仓库，直接安装最新发布版本到 Codex：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/install-remote.sh \
+curl -fsSL https://raw.githubusercontent.com/wenhaiz/Grimoire/main/scripts/install-remote.sh \
   | bash -s -- project-docs-manager
 ```
 
 安装到 Claude Code：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/install-remote.sh \
+curl -fsSL https://raw.githubusercontent.com/wenhaiz/Grimoire/main/scripts/install-remote.sh \
   | bash -s -- project-docs-manager --platform claude
 ```
 
 安装到 agy（`~/.agents/skills/`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wenhaiz/daily-skills/main/scripts/install-remote.sh \
+curl -fsSL https://raw.githubusercontent.com/wenhaiz/Grimoire/main/scripts/install-remote.sh \
   | bash -s -- retro-rules --platform agy
 ```
 
-脚本默认根据 `skills.json` 安装对应的发布 tag。使用 `--version 1.2.0` 可以固定版本；目标已存在时，显式增加 `--replace`，旧版本会先移动到安装目录下的 `.daily-skills-backups/`。
+脚本默认根据 `skills.json` 安装对应的发布 tag。使用 `--version 1.2.0` 可以固定版本；目标已存在时，显式增加 `--replace`，旧版本会先移动到安装目录下的 `.grimoire-backups/`。
 
 ## 校验
 
@@ -93,7 +93,7 @@ python3 scripts/release.py project-docs-manager
 
 ```bash
 install-skill-from-github.py \
-  --repo <owner>/daily-skills \
+  --repo <owner>/Grimoire \
   --path skills/project-docs-manager \
   --ref project-docs-manager-v1.2.0
 ```

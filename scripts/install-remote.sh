@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-REPOSITORY="wenhaiz/daily-skills"
+REPOSITORY="wenhaiz/Grimoire"
 RAW_BASE_URL="https://raw.githubusercontent.com/${REPOSITORY}"
 ARCHIVE_BASE_URL="https://codeload.github.com/${REPOSITORY}/tar.gz/refs/tags"
 
@@ -149,7 +149,7 @@ cp -RL "$source_directory" "$staged_target"
 
 backup=""
 if [[ -e "$target" || -L "$target" ]]; then
-  backup_root="$destination/.daily-skills-backups"
+  backup_root="$destination/.grimoire-backups"
   mkdir -p "$backup_root"
   timestamp="$(date +%Y%m%d-%H%M%S)"
   backup="$backup_root/${skill}-${timestamp}"

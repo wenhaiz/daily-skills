@@ -26,7 +26,7 @@ def load_skill(name: str) -> Path:
 
 
 def backup_existing(target: Path) -> Path:
-    backup_root = target.parent / ".daily-skills-backups"
+    backup_root = target.parent / ".grimoire-backups"
     backup_root.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     backup = backup_root / f"{target.name}-{timestamp}"
@@ -94,7 +94,7 @@ def resolve_destination(platform: str, dest: Optional[str]) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install a skill managed by daily-skills.")
+    parser = argparse.ArgumentParser(description="Install a skill managed by Grimoire.")
     parser.add_argument("skill")
     parser.add_argument("--mode", choices=("symlink", "copy"), default="symlink")
     parser.add_argument("--platform", choices=("codex", "claude", "agents", "agy"), default="codex")
