@@ -25,6 +25,8 @@
 
 ## 未发布
 
+- 将 `simplicity-review` 迁移至工作侧 `grimoire` 仓库。
+
 - `scripts/install.py` 与 `scripts/install-remote.sh` 新增 `--platform agy|agents`（安装到 `~/.agents/skills/`），远程安装改用 `cp -RL` 以解引用共享脚本的相对符号链接。
 
 - 新增每页右下角浅色文字水印，可自定义文字、不透明度和字号，随样式自动保存。

@@ -14,7 +14,6 @@
 | `product-team-facilitation` | `1.0.0` | 组织产品、技术、数据、增长和运营视角，收敛功能优先级、路线图与增长决策。 |
 | `project-docs-manager` | `1.2.0` | 初始化、维护和增量升级项目文档体系，并管理可执行的活 Plan |
 | `social-image-studio` | `1.0.0` | 本地社交图文编辑器，支持封面、正文图文、两套尺寸样式与 PNG / ZIP 导出。 |
-| `simplicity-review` | `1.0.0` | 评审需求文档、PRD 或功能方案，主动挑战过度设计并提出有依据的反对意见，推动结构简洁、能快速上线验证。 |
 | `retro-rules` | `1.0.0` | 扫描 agy / Codex / Claude 近期会话提炼跨项目通用规则，淘汰过时旧条款，并检查三端 AGENTS.md 挂载与预算。 |
 | `retro-project` | `1.0.0` | 扫描当前项目近期会话提炼项目级工程约束与业务/架构稳定事实，校验项目 AGENTS.md / CLAUDE.md 一致性与合并字节预算并输出 diff。 |
 | `retro-me` | `1.0.0` | 先用脚本统计 agy / Codex / Claude 近期会话的轮数、短指令与纠偏密度，再结合原话证据做严格协作诊断。 |
